@@ -2297,6 +2297,7 @@ function ckScene(IT,x,W2,H2,cy,ppr,FOV,sb,fw){const lim=FOV/2+.25,lat=v=>v[0]*sb
  NPC.forEach(n=>{if(n.hid||n.dead>0)return;const P=ckProj(n.x,n.y,ppr,W2,cy),gl=GEO[n.t]?GEO[n.t][1]-GEO[n.t][0]:(SZ[n.t]||SZ.shuttle)[0];if(P[2]>Math.max(9000,gl*90)||P[2]<12||Math.abs(P[3])>lim)return;
   IT.push({d:P[2],f:()=>{const s=ppr/P[2],th=Math.atan2(n.y-S.y,n.x-S.x),ph=n.a-th,TL=.42,sz=gl*s,hos=isHos(n);
    if(sz<3.5){x.fillStyle=hos?'#ff6a5a':'#cfe6ff';x.beginPath();x.arc(P[0],P[1],Math.max(.9,sz*.3),0,7);x.fill();if(((G.t*3+n.x)|0)%2){x.fillStyle=hos?'#ff3a2a':'#80ffb0';x.fillRect(P[0]-.8,P[1]-2.6,1.6,1.6)}}
+   else if(ck3D(x,n,P,s,ph,gl,sz)){}
    else{x.save();x.setTransform(s*Math.sin(ph),-s*TL*Math.cos(ph),s*Math.cos(ph),s*TL*Math.sin(ph),P[0],P[1]);
     if(n.th){const f=FL[n.t];if(f){x.fillStyle='#ffa94d';f.y.forEach(y=>{x.beginPath();x.moveTo(f.x,y-f.w);x.lineTo(f.x-16-Math.random()*12,y);x.lineTo(f.x,y+f.w);x.fill()})}}
     const sv=ctx;ctx=x;try{if(!skinDraw(n.t,n.fs))shipArt(n.t)}finally{ctx=sv}
@@ -3996,5 +3997,236 @@ function sxApply(t){const o=sxParse(t);if(!o){sxNote('That isn\'t a Star Drift s
   try{localStorage.sdImport=JSON.stringify(o.data);localStorage.sdLoad='1'}catch(e){sxNote('Not enough storage space to import.');return}location.reload()})}
 
 if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* ================= SHIPS IN 3D (low-poly, smooth-shaded metal) =================
+   Each ship is a small model built from lofted hulls, boxes, wings and engine pods.
+   x = forward (nose), y = starboard, z = up. Units match the top-down art (GEO lengths). */
+const S3=(()=>{
+const TAU=Math.PI*2;
+function hx(c){c=c.replace('#','');return[0,2,4].map(i=>parseInt(c.slice(i,i+2),16))}
+function M(){return{f:[]}}
+function face(m,p,c,o){m.f.push(Object.assign({p,c:hx(c)},o||{}))}
+/* loft: sections along x. s={x,w,h,z,q}; q = squareness (2 round … 8 boxy) */
+function loft(m,S0,c,o){o=o||{};const S=[];for(let i=0;i<S0.length;i++){S.push(S0[i]);if(i<S0.length-1&&!o.raw){const a=S0[i],b=S0[i+1],p=S0[i-1]||a,q=S0[i+2]||b;for(const t of[.33,.67]){const h=(k,d)=>{const A=a[k]||0,B2=b[k]||0,P=p[k]||0,Q=q[k]||0;return .5*((2*A)+(-P+B2)*t+(2*P-5*A+4*B2-Q)*t*t+(-P+3*A-3*B2+Q)*t*t*t)};S.push({x:a.x+(b.x-a.x)*t,w:Math.max(.01,h('w')),h:Math.max(.01,h('h')),y:h('y'),z:h('z'),q:(a.q||o.q||2.2)*(1-t)+(b.q||o.q||2.2)*t})}}}const n=o.n||20,R=S.map(s=>{const r=[],q=s.q||o.q||2.2;for(let i=0;i<n;i++){const a=i/n*TAU,ca=Math.cos(a),sa=Math.sin(a);
+  r.push([s.x,(s.y||0)+s.w*Math.sign(ca)*Math.pow(Math.abs(ca),2/q),(s.z||0)+s.h*Math.sign(sa)*Math.pow(Math.abs(sa),2/q)])}return r});
+ for(let k=0;k<R.length-1;k++)for(let i=0;i<n;i++){const j=(i+1)%n,a=R[k][i],b=R[k][j],cc=R[k+1][j],d=R[k+1][i];const col=o.cf?o.cf(k,i,n):c;face(m,[a,b,cc,d],col,o.fo)}
+ if(S[0].w>.01)face(m,R[0].slice(),o.back||c,o.backo);if(S[S.length-1].w>.01)face(m,R[R.length-1].slice().reverse(),o.front||c,o.fronto)}
+function box(m,x0,x1,y0,y1,z0,z1,c,o){const P=(x,y,z)=>[x,y,z];o=o||{};
+ face(m,[P(x1,y0,z0),P(x1,y1,z0),P(x1,y1,z1),P(x1,y0,z1)],o.fc||c,o.ff);face(m,[P(x0,y0,z0),P(x0,y0,z1),P(x0,y1,z1),P(x0,y1,z0)],o.bc||c,o.bf);
+ face(m,[P(x0,y1,z0),P(x0,y1,z1),P(x1,y1,z1),P(x1,y1,z0)],c);face(m,[P(x0,y0,z0),P(x1,y0,z0),P(x1,y0,z1),P(x0,y0,z1)],c);
+ face(m,[P(x0,y0,z1),P(x1,y0,z1),P(x1,y1,z1),P(x0,y1,z1)],o.tc||c);face(m,[P(x0,y0,z0),P(x0,y1,z0),P(x1,y1,z0),P(x1,y0,z0)],c)}
+/* wing / fin: planform polygon in (x,y) at height z, thickness t; vert:true makes a fin in (x,z) at y */
+function slab(m,pts,z,t,c,o){o=o||{};const V=o.vert?(p,h)=>[p[0],z+h,p[1]]:(p,h)=>[p[0],p[1],z+h];const top=pts.map(p=>V(p,t/2)),bot=pts.map(p=>V(p,-t/2));
+ face(m,o.vert?top.slice().reverse():top.slice(),c);face(m,o.vert?bot.slice():bot.slice().reverse(),c);
+ for(let i=0;i<pts.length;i++){const j=(i+1)%pts.length;face(m,o.vert?[top[i],top[j],bot[j],bot[i]]:[top[j],top[i],bot[i],bot[j]],o.edge||c)}}
+const mirror=(m,fn)=>{fn(1);fn(-1)};
+function cyl(m,x0,x1,r,y,z,c,o){o=o||{};loft(m,[{x:x0,w:r*(o.r0||1),h:r*(o.r0||1),y,z},{x:x1,w:r,h:r,y,z}],c,{raw:1,n:o.n||14,back:o.glow?'#9fe0ff':o.back||c,backo:o.glow?{e:1}:null,front:o.front||c})}
+function sphere(m,x,y,z,r,c,n){const S=[];for(let i=0;i<=6;i++){const a=-Math.PI/2+i/6*Math.PI;S.push({x:x+Math.sin(a)*r,w:Math.max(.01,Math.cos(a)*r),h:Math.max(.01,Math.cos(a)*r),y,z})}loft(m,S,c,{raw:1,n:n||14})}
+function nozzle(m,x,y,z,r,c){cyl(m,x-r*.9,x,r,y,z,c||'#3a3f48',{glow:1,r0:1.15})}
+function lights(m,x0,x1,y,z,n,c,side){for(let i=0;i<n;i++){const x=x0+(x1-x0)*(i+.5)/n;face(m,side>0?[[x-.5,y,z-.4],[x+.5,y,z-.4],[x+.5,y,z+.4],[x-.5,y,z+.4]]:[[x-.5,y,z-.4],[x-.5,y,z+.4],[x+.5,y,z+.4],[x+.5,y,z-.4]],c,{e:1})}}
+const GL={g:1};/* glass */
+/* tube between two points (r0 → r1), oriented along the segment */
+function seg(m,a,b,r0,r1,c,o){o=o||{};const n=o.n||8,d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],L=Math.hypot(...d)||1,u=d.map(v=>v/L);let t=Math.abs(u[2])<.9?[0,0,1]:[1,0,0];
+ let p1=[u[1]*t[2]-u[2]*t[1],u[2]*t[0]-u[0]*t[2],u[0]*t[1]-u[1]*t[0]];const l1=Math.hypot(...p1);p1=p1.map(v=>v/l1);const p2=[u[1]*p1[2]-u[2]*p1[1],u[2]*p1[0]-u[0]*p1[2],u[0]*p1[1]-u[1]*p1[0]];
+ const ring=(o0,r)=>{const R=[];for(let i=0;i<n;i++){const an=i/n*TAU,cs=Math.cos(an)*r,sn=Math.sin(an)*r;R.push([o0[0]+p1[0]*cs+p2[0]*sn,o0[1]+p1[1]*cs+p2[1]*sn,o0[2]+p1[2]*cs+p2[2]*sn])}return R};
+ const A=ring(a,r0),B2=ring(b,r1);for(let i=0;i<n;i++){const j=(i+1)%n;face(m,r1<.02?[A[i],A[j],b]:[A[i],A[j],B2[j],B2[i]],c,o.fo)}if(r1>.02&&o.cap)face(m,B2.slice().reverse(),o.cap,o.capo)}
+/* tube along a path of points */
+function tube(m,P,r,c,o){for(let i=0;i<P.length-1;i++){const r0=Array.isArray(r)?r[i]:r,r1=Array.isArray(r)?r[i+1]:r;seg(m,P[i],P[i+1],r0,r1,c,o)}}
+/* ring (torus) around the x axis at position x, radius R, tube r */
+function torus(m,x,R,r,c,o){o=o||{};const n=o.n||20,P=[];for(let i=0;i<=n;i++){const a=i/n*TAU;P.push([x,Math.cos(a)*R,Math.sin(a)*R+(o.z||0)])}tube(m,P,r,c,{n:6,fo:o.fo})}
+/* glowing orb: emissive sphere that always glows */
+function orb(m,x,y,z,r,c){sphere(m,x,y,z,r,c,10);m.f.slice(-70).forEach(f=>{if(f.c.join()===hx(c).join()){f.e=1;f.gl=1}})}
+
+/* ---------------- ship models ---------------- */
+const B={};
+B.shuttle=m=>{loft(m,[{x:-15,w:8,h:6,q:3.2},{x:-6,w:9,h:7,q:3.2},{x:8,w:9,h:7,q:3},{x:16,w:7,h:5.5,q:2.6,z:-.5},{x:21,w:2,h:2,z:-1}],'#dde3ea');
+ loft(m,[{x:8,w:5.5,h:2.5,z:5},{x:15,w:5,h:2,z:4},{x:19,w:3,h:1.2,z:2.6}],'#5ec8ff',{n:10,fo:GL,fronto:GL});
+ mirror(m,s=>{box(m,-19,2,s*8,s*14,-3,3,'#8fa6bd',{fc:'#ff6a4d',bc:'#3a3f48'});nozzle(m,-19,s*11,0,2.4);box(m,-4,0,s*6,s*8,-1,1,'#9aa7b6');cyl(m,13,16,.5,s*9,4,'#9aa7b6')});
+ box(m,-11,0,-4,4,6.5,8,'#c4ccd6');nozzle(m,-15,0,0,3)};
+B.skiff=m=>{loft(m,[{x:-16,w:5,h:4,q:3},{x:6,w:6,h:5},{x:16,w:4,h:3.6},{x:22,w:.3,h:.3}],'#dde3ea');loft(m,[{x:6,w:3.6,h:2,z:4},{x:13,w:3,h:1.5,z:3.2},{x:17,w:1,h:.6,z:2}],'#5ec8ff',{fo:GL,fronto:GL});
+ mirror(m,s=>{cyl(m,-21,9,3.6,s*12,0,'#e8a040',{front:'#ff5a4a'});loft(m,[{x:9,w:3.6,h:3.6,y:s*12},{x:12,w:1,h:1,y:s*12}],'#ff5a4a',{n:10});nozzle(m,-21,s*12,0,2.6);box(m,-6,2,s*4,s*9,-.8,.8,'#8a96a8')});nozzle(m,-16,0,0,2.4)};
+B.packet=m=>{loft(m,[{x:-25,w:8,h:6},{x:-18,w:12,h:9},{x:0,w:14,h:10},{x:14,w:11,h:8},{x:22,w:3,h:3}],'#8fc8a8',{n:16});loft(m,[{x:10,w:6,h:3,z:6},{x:17,w:5,h:2.2,z:4.8},{x:21,w:2,h:.8,z:2.6}],'#5ec8ff',{fo:GL,fronto:GL});
+ box(m,-33,-24,-7,7,-5,5,'#5a6270',{bc:'#3a3f48'});nozzle(m,-33,-4,0,2.6);nozzle(m,-33,4,0,2.6);
+ mirror(m,s=>{box(m,-12,1,s*13,s*18,-6,6,'#c9763a');box(m,-12,1,s*12.5,s*13,-6.5,6.5,'#3a3f48')});box(m,-6,6,-4,4,9.5,11,'#3a6a5a')};
+function freighterish(m,L0,L1,cab,col,pairs,ctr){box(m,L0+8,cab-2,-3,3,-3,3,'#8a96a8');box(m,L0,L0+8,-7,7,-5,5,'#5a6270',{bc:'#3a3f48'});nozzle(m,L0,-3.5,0,2.6);nozzle(m,L0,3.5,0,2.6);
+ const span=(cab-4-(L0+10))/pairs;for(let i=0;i<pairs;i++){const x0=L0+10+i*span,x1=x0+span-2;mirror(m,s=>{box(m,x0,x1,s*3,s*12,-6,6,ctr||'#c9763a');box(m,x0+span*.45-.4,x0+span*.45+.4,s*3,s*12.2,-6.2,6.2,'#7a4a22')})}
+ loft(m,[{x:cab,w:6,h:6,q:3},{x:cab+12,w:6,h:6,q:3},{x:L1-4,w:3.5,h:4,z:-.5},{x:L1,w:.8,h:1,z:-1}],col);loft(m,[{x:cab+8,w:4,h:1.8,z:5.6},{x:cab+13,w:3.4,h:1.4,z:4.8},{x:L1-4,w:1.4,h:.6,z:3}],'#5ec8ff',{fo:GL,fronto:GL});cyl(m,L1-2,L1+6,.4,0,0,'#9aa7b6')}
+B.freighter=m=>freighterish(m,-45,38,12,'#dde3ea',4);
+B.hauler=m=>freighterish(m,-46,36,14,'#6aa060',2,'#b86a32');
+B.clipper=m=>{loft(m,[{x:-30,w:5,h:4.5},{x:-10,w:6,h:5},{x:15,w:5,h:4.4},{x:32,w:2,h:2},{x:40,w:.3,h:.3}],'#eef2f6',{cf:(k,i,n)=>i===0||i===n/2?'#4a8ac8':'#eef2f6'});loft(m,[{x:12,w:3,h:1.8,z:4},{x:22,w:2.4,h:1.2,z:3},{x:28,w:.8,h:.4,z:1.6}],'#5ec8ff',{fo:GL,fronto:GL});
+ mirror(m,s=>{slab(m,[[-28,s*4],[-14,s*4],[-24,s*20],[-31,s*20]],0,1.4,'#4a8ac8');box(m,-26,-4,s*5,s*8,-1.5,1.5,'#e8a040');box(m,-12,-2,s*4,s*6,-.6,.6,'#3a6aa0')});
+ slab(m,[[-30,3],[-20,3],[-26,10],[-31,10]],0,1.2,'#4a8ac8',{vert:1});box(m,-34,-30,-4,4,-3.5,3.5,'#5a6270');nozzle(m,-34,0,0,3.2)};
+B.bulker=m=>{box(m,-62,44,-2.5,2.5,-2.5,2.5,'#8a96a8');box(m,-75,-62,-8,8,-6,6,'#5a6270',{bc:'#3a3f48'});nozzle(m,-75,-4,0,3);nozzle(m,-75,4,0,3);
+ for(let i=0;i<4;i++){const x=-50+i*22;mirror(m,s=>{sphere(m,x,s*9,0,8.5,'#c9763a',12);box(m,x-1,x+1,s*2.5,s*2.8,-1,1,'#7a4a22')})}
+ loft(m,[{x:44,w:5,h:5,q:3},{x:52,w:5,h:5,q:3},{x:58,w:2.5,h:3},{x:62,w:.6,h:.6}],'#dde3ea');loft(m,[{x:48,w:3,h:1.4,z:4.6},{x:54,w:2.6,h:1,z:3.8},{x:58,w:1,h:.4,z:2.4}],'#5ec8ff',{fo:GL,fronto:GL})};
+B.fighter=m=>{loft(m,[{x:-15,w:5,h:4,q:3},{x:0,w:6,h:5},{x:14,w:4,h:3.6},{x:26,w:.4,h:.4}],'#b8c0cc',{cf:(k)=>k===2?'#e05a5a':'#b8c0cc'});loft(m,[{x:2,w:2.8,h:3,z:3.8},{x:10,w:2.4,h:2.2,z:3.2},{x:15,w:.6,h:.6,z:2}],'#5ec8ff',{fo:GL,fronto:GL});
+ mirror(m,s=>{slab(m,[[-12,s*4],[2,s*5],[-6,s*21],[-14,s*21]],0,1.2,'#e05a5a');cyl(m,-12,6,1,s*21,0,'#6a7280',{front:'#3a3f48'});slab(m,[[-14,0],[-6,0],[-11,s*6],[-15,s*7]],0,1,'#b8c0cc',{vert:0})});
+ slab(m,[[-15,4],[-6,4],[-11,12],[-15,12]],0,1,'#e05a5a',{vert:1});box(m,-17,-14,-3,3,-2.5,2.5,'#3a3f48');nozzle(m,-17,0,0,2.4)};
+B.prospector=m=>{loft(m,[{x:-20,w:9,h:6,q:5},{x:0,w:11,h:7,q:5},{x:14,w:8,h:5.5,q:4},{x:22,w:4,h:3.5,q:3}],'#d9a83a');loft(m,[{x:2,w:4,h:2.2,z:6.2},{x:8,w:3.4,h:1.6,z:5.2},{x:12,w:1.6,h:.6,z:3.6}],'#5ec8ff',{fo:GL,fronto:GL});
+ mirror(m,s=>{box(m,-24,-4,s*9,s*15,-5,5,'#6a5a3a',{bc:'#3a3f48'});for(let i=0;i<4;i++)box(m,-22+i*4.5,-19+i*4.5,s*15,s*15.4,-3.5,3.5,'#a08a5a');nozzle(m,-24,s*12,0,2.4);
+  loft(m,[{x:12,w:1.6,h:1.6,y:s*7,z:-1},{x:26,w:1.4,h:1.4,y:s*13,z:-1}],'#8a7a5a',{n:8});sphere(m,28,s*14,-1,2.4,'#ff9c3a',8);box(m,-10,-2,s*10,s*11,-.6,.6,'#ff4a3a')});box(m,-14,-4,-3,3,6,7.5,'#5a4a2a')};
+B.miner=m=>{loft(m,[{x:-15,w:7,h:5,q:4},{x:0,w:8,h:5.5,q:4},{x:12,w:5,h:4,q:3},{x:16,w:2,h:2}],'#d9a83a');loft(m,[{x:0,w:3,h:1.6,z:5},{x:6,w:2.6,h:1.2,z:4.2},{x:10,w:1,h:.4,z:3}],'#5ec8ff',{fo:GL,fronto:GL});
+ mirror(m,s=>{loft(m,[{x:12,w:1.2,h:1.2,y:s*4},{x:27,w:1,h:1,y:s*9}],'#8a7a5a',{n:8})});box(m,-17,-14,-4,4,-3,3,'#3a3f48');nozzle(m,-17,0,0,2.4)};
+B.cruiser=m=>{loft(m,[{x:-46,w:12,h:8,q:4},{x:-20,w:13,h:9,q:4},{x:20,w:12,h:8,q:4},{x:38,w:7,h:5,q:3},{x:46,w:1.5,h:1.5}],'#4a5466',{cf:(k,i,n)=>i===0||i===n/2?'#c84a4a':'#4a5466'});
+ loft(m,[{x:16,w:5,h:2,z:8.5},{x:26,w:4,h:1.6,z:7},{x:32,w:1.4,h:.6,z:4.6}],'#5ec8ff',{fo:GL,fronto:GL});
+ mirror(m,s=>{box(m,-36,-14,s*12,s*18,-6,6,'#c9763a');box(m,-10,10,s*12,s*18,-6,6,'#c9763a');box(m,22,30,s*7,s*12,-1.5,1.5,'#e05a5a')});
+ [-30,0].forEach(x=>{cyl(m,x-3,x+3,3,0,9,'#6a7488',{n:10});cyl(m,x+2,x+10,.7,-1,10,'#3a3f48');cyl(m,x+2,x+10,.7,1,10,'#3a3f48')});
+ box(m,-52,-46,-10,10,-6,6,'#3a3f48');nozzle(m,-52,-5,0,3.4);nozzle(m,-52,5,0,3.4)};
+B.liner=m=>{loft(m,[{x:-90,w:12,h:12,q:3},{x:-60,w:15,h:15,q:3},{x:40,w:15,h:15,q:3},{x:70,w:10,h:10},{x:86,w:2,h:2}],'#f2ecdc',{n:18,cf:(k,i,n)=>i===0||i===n/2?'#c84a4a':'#f2ecdc'});
+ mirror(m,s=>{for(let r=0;r<3;r++)lights(m,-70,50,s*(15.05-r*.15),5-r*4.5,24,'#ffe0a0',s);box(m,-40,20,s*14,s*17,9,11,'#c84a4a')});
+ loft(m,[{x:30,w:9,h:5,z:13},{x:50,w:8,h:4,z:11},{x:62,w:3,h:1.6,z:7}],'#5ec8ff',{fo:GL,fronto:GL});box(m,-97,-90,-12,12,-10,10,'#5a6270');[-7,0,7].forEach(y=>nozzle(m,-97,y,0,3.6))};
+function pirate(m,L0,L1,sc){const k=sc;loft(m,[{x:L0+4,w:7*k,h:5*k,q:3},{x:L0+(L1-L0)*.4,w:8*k,h:6*k,q:3},{x:L1-10*k,w:5*k,h:4*k,q:2.4},{x:L1,w:.4,h:.4}],'#4a4a50',{cf:(kk,i)=>(kk+i)%5===0?'#7a4a2a':'#4a4a50'});
+ loft(m,[{x:L1-20*k,w:3*k,h:1.6*k,z:5*k},{x:L1-13*k,w:2.4*k,h:1.1*k,z:4*k},{x:L1-8*k,w:.6,h:.3,z:2.6*k}],'#ff6a3a',{fo:GL,fronto:GL});
+ mirror(m,s=>{slab(m,[[L0+8*k,s*6*k],[L0+18*k,s*7*k],[L0+10*k,s*17*k],[L0+4*k,s*15*k]],0,1.2*k,'#5a3a2a');for(let i=0;i<3;i++){const x=L0+(10+i*9)*k;loft(m,[{x,w:1.2*k,h:1.2*k,y:s*7*k,z:2*k},{x:x+3*k,w:.1,h:.1,y:s*10*k,z:5*k}],'#8a8a90',{n:6})}box(m,L0+12*k,L0+24*k,s*6*k,s*8*k,-1,1,'#c83a2a')});
+ box(m,L0,L0+5*k,-6*k,6*k,-4*k,4*k,'#2a2a30');nozzle(m,L0,-3*k,0,2.4*k,'#2a2a30');nozzle(m,L0,3*k,0,2.4*k,'#2a2a30');sphere(m,L0+(L1-L0)*.45,0,6.2*k,1.6*k,'#e8e0c8',8)}
+B.raider=m=>pirate(m,-20,28,1);
+B.marauder=m=>{pirate(m,-48,44,1.9);mirror(m,s=>{box(m,-36,-4,s*14,s*22,-7,7,'#5a4a3a');for(let i=0;i<4;i++)box(m,-33+i*8,-28+i*8,s*22,s*23,-5,5,i%2?'#7a4a2a':'#3a3a3e');cyl(m,-8,14,1.6,s*18,6,'#3a3a3e')});box(m,-20,6,-7,7,9,13,'#3a3a3e');cyl(m,0,22,1.8,0,13,'#2a2a30')};
+function capital(m,L0,L1,W,H,col,acc,o){loft(m,[{x:L0+12,w:W*.8,h:H*.8,q:5},{x:L0+40,w:W,h:H,q:5},{x:L1-60,w:W,h:H,q:5},{x:L1-20,w:W*.5,h:H*.6,q:3},{x:L1,w:2,h:2}],col,{n:16,cf:(k,i,n)=>i===0||i===n/2?acc:col});
+ box(m,L0,L0+12,-W*.8,W*.8,-H*.7,H*.7,'#3a3f48');for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j+=2)nozzle(m,L0,i*W*.45,j*H*.3,H*.24);
+ mirror(m,s=>lights(m,L0+40,L1-60,s*W*1.004,0,30,'#ffe0a0',s));if(o)o(m)}
+B.battleship=m=>capital(m,-262,264,26,18,'#8a9a8a','#c84a4a',m=>{box(m,-150,120,-14,14,18,24,'#7a8a7a');box(m,-60,10,-10,10,24,40,'#6a7a6a');box(m,-40,0,-12,12,40,46,'#5ec8ff',{tc:'#5a6a5a'});
+ [-200,-130,-80,40,100,160,210].forEach((x,i)=>{const z=i>1&&i<5?24:18;cyl(m,x-8,x+8,7,0,z+1,'#5a6a5a',{n:10});[-3,3].forEach(y=>cyl(m,x+6,x+30,1.4,y,z+3,'#3a3f48',{n:6}))});
+ mirror(m,s=>{[-180,-60,60,180].forEach(x=>{cyl(m,x-5,x+5,4,s*22,10,'#5a6a5a',{n:8});cyl(m,x+4,x+18,1,s*22,12,'#3a3f48',{n:6})})})});
+B.mcar=m=>capital(m,-242,266,34,20,'#8a6a48','#e8c040',m=>{mirror(m,s=>{box(m,-160,160,s*30,s*40,-12,12,'#6a5236');for(let i=0;i<10;i++)box(m,-150+i*31,-136+i*31,s*40,s*40.6,-12,12,i%2?'#e8c040':'#2a2a2a')});
+ box(m,60,120,-24,24,-8,8,'#1a1410',{fc:'#ffb050',ff:{e:1}});sphere(m,120,0,20,14,'#a08050',12);box(m,-60,0,-12,12,20,34,'#7a5a3a');box(m,-50,-10,-10,10,34,38,'#5ec8ff',{tc:'#5a4a3a'})});
+B.wcar=m=>capital(m,-314,290,40,16,'#6a7a9a','#c84a4a',m=>{box(m,-280,250,-46,46,16,20,'#5a6a88');for(let i=0;i<18;i++)box(m,-260+i*28,-250+i*28,-1,1,20,20.4,'#e8e0c8');
+ mirror(m,s=>box(m,-280,250,s*45.5,s*46,16,20.6,'#ffcc66'));box(m,40,110,22,40,20,58,'#5a6a88');box(m,60,104,24,38,58,64,'#5ec8ff',{tc:'#4a5a78'});box(m,250,262,-20,20,-6,6,'#1a1e28',{ff:{e:1},fc:'#6ecbff'})});
+B.fcar=m=>capital(m,-252,230,32,22,'#f2ecdc','#3aa0b8',m=>{mirror(m,s=>{for(let i=0;i<5;i++){const x=-150+i*60;box(m,x,x+30,s*30,s*40,-8,8,'#c8d4e0');box(m,x+6,x+24,s*40,s*40.6,-5,5,'#1a2a3a',{})}lights(m,-200,180,s*32.1,10,40,'#bfe8ff',s)});
+ sphere(m,140,0,22,12,'#5ec8ff',12);box(m,-200,100,-6,6,22,26,'#dcd4c0')});
+
+/* ---------------- renderer ---------------- */
+const cache={};function model(id){if(!cache[id]){const m=M();(B[id]||B.shuttle)(m);cache[id]=m}return cache[id]}
+const LIGHT=(()=>{const v=[-.35,.55,.75],l=Math.hypot(...v);return v.map(a=>a/l)})();
+/* yaw: 0 = nose toward viewer (front view), PI = rear view, -PI/2 = side view nose to the right.
+   el: camera elevation (radians, + looks down on the ship). sc: pixels per unit. */
+function draw(x,id,cx,cy,sc,yaw,el,o){o=o||{};const m=model(id),cy_=Math.cos(yaw),sy_=Math.sin(yaw),ce=Math.cos(el),se=Math.sin(el),F=o.persp||900,tint=o.tint;
+ const T=p=>{const x1=p[0]*cy_-p[1]*sy_,y1=p[0]*sy_+p[1]*cy_,z1=p[2];const up=z1*ce-x1*se,d=x1*ce+z1*se,k=F/(F-d);return[cx+y1*sc*k,cy-up*sc*k,d]};
+ const L=[];for(const f of m.f){const P=f.p.map(T);
+  const W=f.p,u=[W[1][0]-W[0][0],W[1][1]-W[0][1],W[1][2]-W[0][2]],v=[W[2][0]-W[0][0],W[2][1]-W[0][1],W[2][2]-W[0][2]];let n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+  if(W.length>3&&Math.hypot(...n)<1e-6){const v2=[W[3][0]-W[0][0],W[3][1]-W[0][1],W[3][2]-W[0][2]];n=[u[1]*v2[2]-u[2]*v2[1],u[2]*v2[0]-u[0]*v2[2],u[0]*v2[1]-u[1]*v2[0]]}
+  const nl=Math.hypot(...n)||1;n=n.map(a=>a/nl);
+  /* faces are two-sided: turn the normal toward the camera */const nd=(n[0]*cy_-n[1]*sy_)*ce+n[2]*se;if(nd<0)n=n.map(a=>-a);
+  /* light is fixed in the world (from above, ahead-left of the ship) */
+  const dl=Math.max(0,n[0]*LIGHT[0]+n[1]*LIGHT[1]+n[2]*LIGHT[2]);
+  let dep=0;for(const p of P)dep+=p[2];L.push({P,f,dep:dep/P.length,dl,nz:n[2]})}
+ L.sort((a,b)=>a.dep-b.dep);x.lineJoin='round';
+ for(const q of L){let c=q.f.c,r,g,b;if(q.f.e){[r,g,b]=c}else{const t=tint?tint(c):c,k=.32+.78*q.dl,sp=q.f.g?Math.pow(q.dl,6)*.9:Math.pow(q.dl,12)*.42;r=t[0]*k+255*sp;g=t[1]*k+255*sp;b=t[2]*k+255*sp;if(q.f.g){r=r*.8+20;g=g*.85+30;b=b*.9+40}}
+  const col=`rgb(${Math.min(255,r)|0},${Math.min(255,g)|0},${Math.min(255,b)|0})`;x.fillStyle=col;x.strokeStyle=col;x.lineWidth=Math.max(.6,sc*.04);x.beginPath();q.P.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));x.closePath();x.fill();x.stroke()}
+ if(o.glow!==false)for(const q of L)if(q.f.gl){const p=q.P[0],gc=q.f.c;const g=x.createRadialGradient(p[0],p[1],0,p[0],p[1],sc*4);g.addColorStop(0,`rgba(${gc[0]},${gc[1]},${gc[2]},.12)`);g.addColorStop(1,`rgba(${gc[0]},${gc[1]},${gc[2]},0)`);x.fillStyle=g;x.fillRect(p[0]-sc*4,p[1]-sc*4,sc*8,sc*8)}
+ /* engine glow only when the ship's tail is turned toward us */
+ if(o.glow!==false&&cy_*ce<-.05)for(const q of L)if(!q.f.gl)if(q.f.e&&q.f.c[2]>200&&q.f.c[0]<200){const p=q.P[0];const g=x.createRadialGradient(p[0],p[1],0,p[0],p[1],sc*3);g.addColorStop(0,'rgba(120,200,255,.35)');g.addColorStop(1,'rgba(120,200,255,0)');x.fillStyle=g;x.fillRect(p[0]-sc*3,p[1]-sc*3,sc*6,sc*6)}}
+function bounds(id){const m=model(id);let a=1e9,b=-1e9,c=1e9,d=-1e9,e=1e9,f=-1e9;for(const fc of m.f)for(const p of fc.p){a=Math.min(a,p[0]);b=Math.max(b,p[0]);c=Math.min(c,p[1]);d=Math.max(d,p[1]);e=Math.min(e,p[2]);f=Math.max(f,p[2])}return{x0:a,x1:b,y0:c,y1:d,z0:e,z1:f}}
+const P={face,loft,box,slab,mirror,cyl,sphere,nozzle,lights,seg,tube,torus,orb,GL};
+return{draw,model,bounds,P,add:(id,fn)=>{B[id]=fn;delete cache[id]},get ids(){return Object.keys(B)}}})();
+
+/* ================= FACTION SHIPS IN 3D =================
+   Built at a nominal length of 100 (x -50..50); the game scales each one to the hull it stands in for. */
+(()=>{const {face,loft,box,slab,mirror,cyl,sphere,nozzle,lights,seg,tube,torus,orb,GL}=S3.P,A=S3.add;
+const GLS={g:1},TEAL='#3ee0d0',VIO='#a88cf0';
+const glass=(m,x0,x1,w,h,z,c)=>loft(m,[{x:x0,w:w*.5,h:h*.5,z},{x:(x0+x1)/2,w,h,z},{x:x1,w:w*.4,h:h*.4,z}],c||TEAL,{n:14,fo:GLS,fronto:GLS,backo:GLS});
+/* ---------- Heirain: dark lacquered hulls with a metallic sheen, teal or violet glass, trailing feelers ---------- */
+const HN='#4a5a96',HD='#2e3858',HP='#6c56aa',HG='#24605a';
+const feeler=(m,x,y,z,dx,dy,c,tip)=>{tube(m,[[x,y,z],[x-dx*.4,y+dy*.6,z],[x-dx,y+dy,z-1]],[1.4,1.1,.8],c||HD,{n:6});orb(m,x-dx,y+dy,z-1,1.1,tip||TEAL)};
+A('hei.shuttle',m=>{loft(m,[{x:-34,w:10,h:9},{x:-20,w:15,h:12},{x:10,w:15,h:12},{x:30,w:10,h:9},{x:38,w:3,h:3}],HN);glass(m,22,40,9,8,2);mirror(m,s=>{loft(m,[{x:-10,w:5,h:2.5,y:s*16,z:0},{x:10,w:4,h:2,y:s*16}],HD,{n:10});feeler(m,-32,s*6,0,16,s*24)});feeler(m,-34,0,0,14,0);box(m,-8,8,-6,6,11,12.5,'#22283e')});
+A('hei.skiff',m=>{loft(m,[{x:-6,w:6,h:5},{x:12,w:9,h:7},{x:30,w:6,h:4},{x:50,w:.4,h:.4}],HG);glass(m,10,30,6,5,3);mirror(m,s=>{tube(m,[[-2,s*4,0],[-20,s*16,0],[-46,s*22,0]],[2,1.8,1.4],'#0e2622',{n:8});orb(m,-48,s*22,0,2.4,TEAL);tube(m,[[-2,s*4,0],[-30,s*2,0],[-46,s*20,0]],1,'#1e4a44',{n:6})})});
+A('hei.packet',m=>{loft(m,[{x:-40,w:12,h:10},{x:-30,w:22,h:16},{x:10,w:24,h:17},{x:20,w:18,h:13},{x:24,w:8,h:7}],HP,{cf:(k,i,n)=>k%3===0?'#3a2c62':HP});loft(m,[{x:22,w:9,h:8},{x:30,w:10,h:9},{x:38,w:6,h:6}],'#5a4a8a');glass(m,30,42,7,7,1,'#b89cff');
+ mirror(m,s=>{for(let i=0;i<6;i++){sphere(m,-30+i*9,s*23,0,3,'#3e2e6a',8)}feeler(m,-40,s*8,0,8,s*12,'#3e2e6a',VIO);tube(m,[[38,s*4,0],[46,s*10,0],[50,s*4,0]],1,'#3e2e6a',{n:6})})});
+const heiCargo=(m,c,pods,cab,gc)=>{cyl(m,-38,30,2.4,0,0,'#2e3448');box(m,-46,-36,-7,7,-6,6,HD);[-4,0,4].forEach(y=>feeler(m,-46,y,0,8,y*2,HD,gc));for(let i=0;i<pods;i++){const x=-30+i*(60/pods)+30/pods;mirror(m,s=>{loft(m,[{x:x-7,w:.5,h:.6,y:s*13},{x:x-5.5,w:4,h:5.4,y:s*13},{x:x-2,w:5.8,h:7.6,y:s*13},{x:x+2,w:5.8,h:7.6,y:s*13},{x:x+5.5,w:4,h:5.4,y:s*13},{x:x+7,w:.5,h:.6,y:s*13}],c,{n:14,raw:1,fo:GLS});seg(m,[x,s*2,0],[x,s*8,0],.8,.8,'#2e3448')})}cab(m)};
+A('hei.freighter',m=>heiCargo(m,'#2a6a7a',4,m=>{loft(m,[{x:30,w:6,h:6},{x:38,w:8,h:7},{x:46,w:4,h:4}],HD);glass(m,40,50,4,4,0);mirror(m,s=>tube(m,[[44,s*4,0],[52,s*10,0],[50,s*14,0]],.9,'#2e3448',{n:6}))},TEAL));
+A('hei.hauler',m=>heiCargo(m,'#2a7a6a',2,m=>{loft(m,[{x:28,w:12,h:10},{x:40,w:13,h:11},{x:50,w:2,h:2}],'#123a34');glass(m,34,48,8,8,2)},TEAL));
+A('hei.bulker',m=>heiCargo(m,'#3a4256',4,m=>{loft(m,[{x:30,w:5,h:5},{x:42,w:6,h:5},{x:50,w:1,h:1}],'#22262e');glass(m,38,48,4,4,1)},TEAL));
+A('hei.clipper',m=>{loft(m,[{x:-44,w:6,h:5},{x:-10,w:8,h:6},{x:20,w:6,h:5},{x:50,w:.4,h:.4}],'#3e4c88');glass(m,4,24,4,3.6,3,'#b89cff');mirror(m,s=>{slab(m,[[-16,s*6],[2,s*6],[-20,s*44],[-30,s*44]],0,1.6,'#5a6aa8');orb(m,-46,s*3,0,1.6,VIO)})});
+A('hei.fighter',m=>{loft(m,[{x:-44,w:5,h:4},{x:-10,w:7,h:5},{x:16,w:5,h:4},{x:40,w:.4,h:.4}],'#3c2c66');glass(m,6,22,3.6,3,2.6,'#b89cff');mirror(m,s=>{slab(m,[[-10,s*5],[8,s*5],[-28,s*46],[-36,s*44]],0,1.4,'#5a44a0');tube(m,[[30,s*3,0],[44,s*8,0],[52,s*5,0]],.8,'#5a44a0',{n:6});orb(m,-46,s*3,0,1.5,VIO)});orb(m,-47,0,0,1.6,VIO)});
+A('hei.cruiser',m=>{loft(m,[{x:-38,w:10,h:9},{x:-26,w:20,h:13},{x:20,w:20,h:13},{x:34,w:10,h:8},{x:40,w:4,h:4}],HN);box(m,-10,14,-8,8,12,14,'#22283e');cyl(m,38,52,1.6,0,0,'#2a3a6a');orb(m,40,0,0,2.6,TEAL);
+ mirror(m,s=>{for(let i=0;i<4;i++)sphere(m,-22+i*11,s*24,0,4.5,'#2c406e',10);[10,20].forEach(x=>{sphere(m,x,s*14,10,3,'#1a2238',8);cyl(m,x,x+8,.8,s*14,11,'#1a2238')});feeler(m,-38,s*8,0,10,s*10,HD)});feeler(m,-40,0,0,10,0,HD)});
+A('hei.liner',m=>{loft(m,[{x:-42,w:12,h:12},{x:-20,w:17,h:15},{x:20,w:17,h:15},{x:36,w:10,h:10},{x:50,w:.6,h:.6}],'#2a3a6a');glass(m,22,38,10,9,4);mirror(m,s=>{lights(m,-30,24,s*17.05,3,14,'#ffe6a0',s);lights(m,-30,24,s*16.9,-3,14,'#ffe6a0',s);loft(m,[{x:-8,w:.6,h:1,y:s*15.5,z:6},{x:-4,w:2.4,h:3,y:s*16,z:6},{x:8,w:2.4,h:3,y:s*16,z:6},{x:12,w:.6,h:1,y:s*15.5,z:6}],TEAL,{n:10,raw:1,fo:GLS});feeler(m,-42,s*8,0,12,s*14,HD)});orb(m,-44,0,0,2,TEAL)});
+A('hei.mcar',m=>{loft(m,[{x:-40,w:16,h:13},{x:-28,w:24,h:17},{x:24,w:24,h:17},{x:36,w:14,h:11},{x:40,w:6,h:6}],'#46465a',{cf:(k,i)=>k%2?'#3e4258':'#4a4e66'});box(m,-6,18,-8,8,16,18,'#22283e');glass(m,34,44,6,6,0);
+ mirror(m,s=>{for(let i=0;i<4;i++)sphere(m,-24+i*13,s*28,0,5.5,'#30364a',10);tube(m,[[30,s*14,0],[44,s*22,0],[48,s*30,-2],[44,s*36,-4]],1.4,'#30364a',{n:6});orb(m,44,s*36,-4,1.6,TEAL);feeler(m,-40,s*6,0,9,s*10,HD);feeler(m,-40,s*10,3,7,s*16,HD)})});
+A('hei.miner',m=>{{const P=[];for(let i=0;i<=22;i++){const a=i/22*Math.PI*2;P.push([Math.cos(a)*16,Math.sin(a)*20,0])}tube(m,P,6,'#9a8a48',{n:8})}sphere(m,8,0,0,9,'#d9a040',10);m.f.slice(-200).forEach(f=>{if(f.c.join()==='217,160,64'){f.g=1}});
+ mirror(m,s=>{tube(m,[[4,s*20,0],[24,s*26,0],[44,s*22,0],[50,s*10,0]],[2,1.8,1.4,1],'#4a3e20',{n:6});orb(m,50,s*10,0,2,'#ffa040');tube(m,[[-12,s*14,0],[-30,s*20,0],[-42,s*28,0]],1.6,'#4a3e20',{n:6})});[-3,0,3].forEach(z=>orb(m,-22,0,z*2,1.6,'#ffa040'))});
+A('hei.wcar',m=>{loft(m,[{x:-46,w:10,h:8},{x:-34,w:18,h:12},{x:30,w:18,h:12},{x:42,w:8,h:7},{x:48,w:2,h:2}],'#34305a');glass(m,36,48,6,5,1,'#b89cff');
+ mirror(m,s=>{box(m,-30,26,s*10,s*18,10,12,'#2a2450');lights(m,-28,24,s*18.05,11,10,'#a88cf0',s);for(let i=0;i<4;i++)sphere(m,-24+i*16,s*18,0,4,'#28203e',8);feeler(m,-46,s*4,0,9,s*8,'#28203e',VIO);feeler(m,-46,s*6,3,7,s*14,'#28203e',VIO)});tube(m,[[46,-3,0],[54,-6,0],[56,0,0],[54,6,0],[46,3,0]],.9,'#2a2450',{n:6})});
+A('hei.fcar',m=>{loft(m,[{x:-42,w:12,h:10},{x:-30,w:20,h:14},{x:24,w:20,h:14},{x:40,w:10,h:8},{x:50,w:.6,h:.6}],'#2a466a');glass(m,30,44,8,7,2);mirror(m,s=>{box(m,-24,22,s*9,s*10,8,9,TEAL,{tc:TEAL});for(let i=0;i<5;i++){const x=-24+i*11;tube(m,[[x,s*18,-4],[x+4,s*28,-2],[x+8,s*30,6]],1.2,'#0e1a2a',{n:6});orb(m,x+8,s*30,6,1.6,TEAL)}feeler(m,-42,s*6,0,10,s*8,'#0e1a2a')})});
+A('hei.battleship',m=>{loft(m,[{x:-42,w:14,h:11},{x:-26,w:22,h:15},{x:20,w:22,h:15},{x:36,w:12,h:9},{x:44,w:4,h:4}],'#443466');box(m,-14,14,-9,9,14,17,'#16121e');glass(m,34,46,6,5,0,'#ff8a70');cyl(m,44,52,1,0,0,'#443466');
+ mirror(m,s=>{slab(m,[[-6,s*20],[14,s*20],[0,s*42],[-14,s*42]],0,2,'#3a2c5a');for(let i=0;i<4;i++){const x=-26+i*14;sphere(m,x,s*14,12,3.4,'#28203e',8);cyl(m,x,x+10,.9,s*14,13,'#28203e')}lights(m,-20,20,s*22.05,4,10,'#ff7a5a',s);feeler(m,-42,s*5,0,9,s*8,'#28203e','#ff7a5a');feeler(m,-42,s*8,3,7,s*15,'#28203e','#ff7a5a')})});
+
+/* ---------- Ebrund: red armoured hulls, bone spikes, a triceratops frill at the stern, saw-toothed jaws ---------- */
+const ER='#c8402c',EK='#7a1e16',EB='#e8dcb8';
+/* stern frill: an armoured collar that flares back from the hull and wraps the engines, with short bone spikes on its rim */
+const frill=(m,x,R,ht)=>{const n=14,a0=-2.5,a1=2.5,r0=R*.62,r1=R*1.05,L=10,P=(a,r,dx)=>[x-dx,Math.sin(a)*r,Math.cos(a)*r*ht];
+ for(let i=0;i<n;i++){const a=a0+(a1-a0)*i/n,b=a0+(a1-a0)*(i+1)/n,c=i%2?EK:'#9a2a1e';face(m,[P(a,r0,-2),P(b,r0,-2),P(b,r1,L),P(a,r1,L)],c);face(m,[P(a,r0*.92,-2),P(a,r1*.94,L),P(b,r1*.94,L),P(b,r0*.92,-2)],'#4a120c');
+  if(i%2===0){const am=(a+b)/2;seg(m,P(am,r1,L),P(am,r1*1.08,L+6),1.3,0,EB,{n:5})}}
+ const C=[];for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n;C.push(P(a,r1*1.01,L))}tube(m,C,.7,'#5a140e',{n:4});
+ box(m,x-6,x+1,-R*.32,R*.32,-R*.32*ht,R*.32*ht,'#2a1a16',{bc:'#1a0e0c'});[-1,1].forEach(k=>{const g=[x-6.2,k*R*.14,0];loft(m,[{x:x-6.4,w:R*.1,h:R*.1,y:g[1]},{x:x-6,w:R*.12,h:R*.12,y:g[1]}],'#3a1a16',{raw:1,n:10,back:'#ff7a3a',backo:{e:1}})})};
+const plates=(m,x0,x1,w,h)=>{for(let x=x0;x<x1;x+=7)mirror(m,s=>{seg(m,[x,s*w*.6,h*.6],[x+3,s*w*.85,h*.9],1.5,0,'#5a140e',{n:4})});for(let x=x0;x<x1;x+=9)seg(m,[x,0,h],[x+2,0,h+3.5],1.4,0,EB,{n:4})};
+const jaws=(m,x,len,w)=>{mirror(m,s=>{box(m,x,x+len,s*w*.3,s*w,-2,2,EK);for(let i=0;i<5;i++)seg(m,[x+3+i*len/5,s*w*.35,0],[x+3+i*len/5,s*w*.05,0],1.1,0,EB,{n:4})})};
+const ebHull=(m,x0,x1,w,h,c)=>loft(m,[{x:x0,w:w*.85,h:h*.85,q:3.2},{x:x0+12,w,h,q:3.2},{x:x1-14,w:w*.85,h:h*.85,q:3},{x:x1,w:w*.35,h:h*.4,q:2.6}],c||ER,{cf:(k,i)=>k%3===2?'#a83426':c||ER});
+A('ebr.courier',m=>{ebHull(m,-34,26,8,6);frill(m,-31,16,.8);plates(m,-24,22,8,6);seg(m,[26,0,0],[50,0,0],3,1,EK,{n:8});mirror(m,s=>{for(let i=0;i<5;i++)seg(m,[30+i*4,s*2.4,0],[30+i*4,s*4.5,0],.8,0,EB,{n:4});sphere(m,22,s*6,2,1.6,'#ff5a3a',6)})});
+A('ebr.hauler',m=>{ebHull(m,-34,34,16,12);frill(m,-31,22,.7);box(m,-22,22,-13,13,9,13,'#2a1e1e');for(let i=0;i<6;i++)box(m,-20+i*7,-15+i*7,-12,12,13,13.4,'#4a2a22');seg(m,[34,0,0],[52,0,0],7,0,EB,{n:10});plates(m,-24,30,16,12);mirror(m,s=>sphere(m,30,s*12,4,2,'#ff5a3a',6))});
+A('ebr.trooper',m=>{ebHull(m,-34,28,16,12);frill(m,-31,22,.75);jaws(m,28,22,10);plates(m,-24,26,16,12);mirror(m,s=>{for(let i=0;i<5;i++)box(m,-20+i*10,-13+i*10,s*18,s*21,-2,2,'#3a1a16')})});
+A('ebr.intercept',m=>{ebHull(m,-34,20,8,6);frill(m,-31,14,.8);seg(m,[20,0,0],[48,0,0],3,.6,EK,{n:8});plates(m,-24,18,8,6);mirror(m,s=>{slab(m,[[-26,s*6],[-12,s*7],[-22,s*26],[-30,s*24]],0,1.6,'#9a2a1e');slab(m,[[0,s*6],[12,s*6],[4,s*20],[-4,s*22]],0,1.4,'#9a2a1e');for(let i=0;i<5;i++)seg(m,[24+i*5,s*2.2,0],[24+i*5,s*4.2,0],.7,0,EB,{n:4})})});
+A('ebr.gunship',m=>{ebHull(m,-34,36,15,12);frill(m,-31,22,.75);seg(m,[36,0,0],[52,0,0],6,0,EB,{n:10});plates(m,-24,32,15,12);mirror(m,s=>{box(m,-4,16,s*15,s*20,-3,3,'#2a1e1e');sphere(m,28,s*12,4,2,'#ff5a3a',6)});[-14,6,22].forEach(x=>{cyl(m,x-4,x+4,4,0,12,'#5a1a14',{n:8});cyl(m,x+3,x+14,1,0,13,'#2a1a16',{n:6})})});
+A('ebr.carrier',m=>{ebHull(m,-34,30,16,12);frill(m,-31,22,.75);jaws(m,30,20,12);plates(m,-24,28,16,12);mirror(m,s=>{for(let i=0;i<6;i++)box(m,-22+i*9,-16+i*9,s*17,s*19,-1,1,'#e8a040',{})})});
+A('ebr.battle',m=>{ebHull(m,-34,36,18,14);frill(m,-31,24,.75);seg(m,[36,0,0],[50,0,0],5,0,EB,{n:10});plates(m,-24,32,18,14);mirror(m,s=>{seg(m,[28,s*14,0],[46,s*24,-2],3,0,EB,{n:8});seg(m,[30,s*10,6],[42,s*14,10],2,0,EB,{n:6})});[-16,0,16].forEach(x=>{cyl(m,x-5,x+5,5,0,14,'#5a1a14',{n:8});[-2,2].forEach(y=>cyl(m,x+4,x+18,1,y,15,'#2a1a16',{n:6}))})});
+
+/* ---------- Zex: gold chitin, honeycomb, segmented bodies, red eyes, green running lights ---------- */
+const ZG='#d9a83a',ZD='#8a6a20',ZH='#6a4e18';
+const comb=(k,i)=>(k+i)%2?ZD:ZH;
+A('zex.mother',m=>{loft(m,[{x:-46,w:12,h:10},{x:-34,w:24,h:16},{x:24,w:24,h:16},{x:38,w:14,h:11},{x:42,w:8,h:7}],ZG,{n:20,cf:(k,i,n)=>k%2?ZG:'#b88a2a'});mirror(m,s=>{for(let i=0;i<9;i++)for(let j=0;j<2;j++)sphere(m,-30+i*7+j*3,s*(26+j*5),0,2.8,j?ZH:ZD,6);sphere(m,40,s*4,3,1.8,'#ff4a2a',6);tube(m,[[42,s*5,0],[50,s*12,0],[52,s*6,0]],1.4,'#a07a22',{n:6})});[-4,0,4].forEach(y=>orb(m,-47,y,0,1.4,'#8aff6a'))});
+A('zex.fighter',m=>{loft(m,[{x:-38,w:3,h:3},{x:-10,w:4,h:4},{x:20,w:3,h:3},{x:34,w:.5,h:.5}],ZG,{cf:(k)=>k%2?ZG:'#5a3e10'});sphere(m,14,0,1,2.2,'#ff4a2a',6);seg(m,[34,0,0],[50,0,0],.3,.2,'#c8a040',{n:4});mirror(m,s=>{slab(m,[[-30,s*3],[-6,s*3],[-26,s*42],[-34,s*40]],0,1.2,'#b88a2a');slab(m,[[-14,s*3],[6,s*3],[-14,s*36],[-20,s*34]],2,1,'#a07a22')});orb(m,-40,0,0,1.6,'#8aff6a')});
+A('zex.miner',m=>{loft(m,[{x:-46,w:10,h:8},{x:-34,w:18,h:14},{x:-16,w:16,h:12},{x:-6,w:8,h:7}],ZD,{cf:comb});loft(m,[{x:-6,w:8,h:7},{x:6,w:11,h:8},{x:14,w:7,h:6}],ZG);mirror(m,s=>{sphere(m,12,s*4,3,1.8,'#ff4a2a',6);tube(m,[[10,s*6,0],[26,s*18,0],[40,s*16,0],[48,s*8,0]],[1.8,1.6,1.2,.8],'#a07a22',{n:6});orb(m,48,s*8,0,1.4,'#ffa040')});orb(m,-47,0,0,1.6,'#8aff6a')});
+A('zex.transport',m=>{loft(m,[{x:-46,w:12,h:10},{x:-34,w:22,h:16},{x:-10,w:20,h:15},{x:4,w:10,h:9}],ZD,{cf:comb});loft(m,[{x:4,w:9,h:8},{x:16,w:12,h:10},{x:24,w:8,h:7}],ZG);loft(m,[{x:24,w:7,h:6},{x:32,w:7,h:6},{x:36,w:4,h:4}],'#b88a2a');mirror(m,s=>{sphere(m,34,s*3,2,1.6,'#ff4a2a',6);tube(m,[[36,s*3,0],[44,s*7,0]],.7,'#5a3e10',{n:4});for(let i=0;i<3;i++)tube(m,[[-20+i*14,s*14,-8],[-22+i*14,s*20,-14]],.8,'#3a2a10',{n:4})});orb(m,-47,0,0,1.6,'#8aff6a')});
+
+/* ---------- Shattered Reach dreadnought: twin scrap hulls, spikes, red stripe, black flag ---------- */
+A('pir.dread',m=>{mirror(m,s=>{loft(m,[{x:-46,w:9,h:8,q:4,y:s*12},{x:20,w:10,h:9,q:4,y:s*12},{x:40,w:5,h:5,y:s*12},{x:50,w:.4,h:.4,y:s*12}],s>0?'#4a4a50':'#5a5248',{cf:(k,i)=>(k*3+i)%7===0?'#7a4a2a':s>0?'#4a4a50':'#5a5248'});nozzle(m,-46,s*12,0,4,'#2a2a30');for(let i=0;i<5;i++)seg(m,[-30+i*14,s*12,8],[-28+i*14,s*12,14],1.4,0,'#8a8a90',{n:4})});
+ for(let i=0;i<4;i++)box(m,-30+i*16,-24+i*16,-4,4,-2,2,'#3a3a3e');box(m,-10,10,-6,6,9,14,'#2a2a30');box(m,-2,4,-16,-10,8,10,'#c83a2a');seg(m,[0,0,14],[0,0,30],.5,.5,'#2a2a2a',{n:4});slab(m,[[0,30],[10,27],[0,24]],0,.4,'#141414',{vert:1});sphere(m,2,12,9.5,1.6,'#e8e0c8',6)});
+
+/* ---------- Drift Nomads: patchwork wood, canvas and teal sails ---------- */
+const NW='#c99a5a',NT='#2a8088',NC='#efe2c0',NR='#a8502a';
+A('nom.wagon',m=>{loft(m,[{x:-40,w:5,h:4},{x:-20,w:8,h:6},{x:20,w:7,h:5},{x:46,w:.5,h:.5}],NW,{cf:(k)=>k===2||k===3?NR:NW});glass(m,16,32,4,3,2,'#9fd8e8');slab(m,[[-26,6],[-2,6],[-6,46],[-28,46]],0,.6,NT,{});slab(m,[[-26,-6],[-2,-6],[-6,-46],[-28,-46]],0,.6,NC);box(m,-48,-40,-2,2,-2,2,'#2a2a2a');mirror(m,s=>sphere(m,-12,s*8,0,1.6,'#5a4a3a',6))});
+A('nom.tug',m=>{loft(m,[{x:-30,w:9,h:8,q:4},{x:10,w:10,h:9,q:4},{x:22,w:7,h:6},{x:26,w:3,h:3}],NW,{cf:(k)=>k>3?NR:NW});glass(m,12,24,5,4,4,'#9fd8e8');box(m,-16,-8,-5,5,9,10,NT);mirror(m,s=>{box(m,-50,-26,s*5,s*13,-4,4,'#3a2a1e');tube(m,[[22,s*6,0],[34,s*12,0],[40,s*16,0]],1.2,NR,{n:6})});box(m,40,50,-22,22,-12,12,NC);for(let i=0;i<6;i++)box(m,40,50.4,-20+i*8,-19.4+i*8,-12,12,NR)});
+A('nom.ark',m=>{box(m,-42,44,-7,7,-6,6,'#e8d8a8');for(let i=0;i<11;i++)box(m,-40+i*8,-37+i*8,-7.2,7.2,-6.2,6.2,i%2?'#b88a4a':'#a8502a');sphere(m,46,0,0,4,'#9fd8e8',8);box(m,-50,-42,-6,6,-4,4,'#2a2a2a');
+ mirror(m,s=>{[[-34,NT],[-14,NR],[6,NC]].forEach(([x,c])=>{slab(m,[[x,s*7],[x+16,s*7],[x+15,s*44],[x+1,s*44]],0,.6,c);for(let k=0;k<3;k++)box(m,x+1+k*5,x+1.4+k*5,s*7,s*44,-.4,.4,'#5a4a3a')})})});
+
+/* ---------- Luminari: glassy crystal hulls, violet fins, golden rings, glowing cores ---------- */
+const LB='#9fdcf8',LV='#a88cf0',LGd='#e8d080';
+const lcrys=(m,x0,x1,w)=>loft(m,[{x:x0,w:w*.3,h:w*.3,q:1.4},{x:x0+(x1-x0)*.45,w,h:w*.8,q:1.4},{x:x1,w:.3,h:.3,q:1.4}],LB,{n:8,fo:GLS,backo:GLS});
+A('lum.lantern',m=>{lcrys(m,-40,50,13);orb(m,0,0,0,5,'#ffffff');torus(m,-26,16,1,LGd);mirror(m,s=>{slab(m,[[-38,s*6],[-20,s*8],[-30,s*30],[-44,s*26]],0,1.2,LV);slab(m,[[-36,s*4],[-26,s*4],[-34,s*12],[-42,s*14]],s*0+0,1,LV,{vert:1})});orb(m,-44,0,0,3,'#c8b8ff')});
+A('lum.seedpod',m=>{cyl(m,-38,36,1.6,0,0,'#cfeeff');lcrys(m,34,50,6);torus(m,-36,7,.8,LGd);orb(m,-44,0,0,3,'#c8b8ff');mirror(m,s=>{for(let i=0;i<3;i++){const x=-18+i*16;orb(m,x,s*20,0,6,LB);tube(m,[[x,s*2,0],[x+2,s*10,0],[x,s*14,0]],.6,'#6ab0d8',{n:4})}})});
+A('lum.prism',m=>{lcrys(m,-42,46,11);orb(m,0,0,0,3.5,'#ffffff');seg(m,[46,0,0],[56,0,0],.4,.1,'#ffffff');orb(m,52,0,0,2,'#ffffff');mirror(m,s=>slab(m,[[-26,s*8],[0,s*8],[-34,s*40],[-42,s*38]],0,1,LV));orb(m,-44,0,0,3,'#c8b8ff')});
+A('lum.chandelier',m=>{cyl(m,-46,34,2,0,0,'#cfeeff');lcrys(m,30,50,5);orb(m,-6,0,0,8,'#ffffff');[-36,-12,14,32].forEach((x,i)=>{torus(m,x,[18,30,22,14][i],1,LGd);[0,1,2,3].forEach(k=>{const a=k*Math.PI/2+.4;orb(m,x,Math.cos(a)*[18,30,22,14][i],Math.sin(a)*[18,30,22,14][i],2.2,'#e8f8ff')})});orb(m,-48,0,0,3,'#c8b8ff')});
+
+/* ---------- Korrath Clans: slate longships lined with round shields, blue banners, ram prows ---------- */
+const KS='#4a5466',KD='#2a303c';
+const shields=(m,x0,x1,w,h,n)=>mirror(m,s=>{for(let i=0;i<n;i++){const x=x0+(x1-x0)*(i+.5)/n,c=i%2?'#e8e8e0':'#3a6ab8';seg(m,[x,s*(w-.5),h],[x,s*(w+.9),h],2.6,2.6,c,{n:10,cap:i%2?'#3a6ab8':'#e8e8e0'})}});
+const banner=(m,x,z)=>{seg(m,[x,0,z],[x,0,z+14],.4,.4,'#5a5a5a',{n:4});slab(m,[[x,z+14],[x+8,z+12],[x,z+9]],0,.3,'#3a6ab8',{vert:1})};
+A('kor.longboat',m=>{loft(m,[{x:-42,w:5,h:5,q:4},{x:-30,w:9,h:7,q:4},{x:30,w:9,h:7,q:4},{x:42,w:4,h:4,q:3}],KS);box(m,-50,-42,-3,3,-3,3,KD);shields(m,-24,30,9,1,9);box(m,-2,2,-14,14,-1,1,'#3a6ab8');mirror(m,s=>{tube(m,[[42,s*3,0],[48,s*8,0],[50,s*12,0]],.8,'#e8e8e0',{n:4})});seg(m,[42,0,0],[52,0,0],3,0,KD,{n:6})});
+A('kor.ironprow',m=>{loft(m,[{x:-46,w:10,h:8,q:4},{x:-34,w:16,h:10,q:4},{x:26,w:16,h:10,q:4},{x:38,w:8,h:7,q:3}],KS);box(m,-20,24,-7,7,10,11,'#6a6a5a');shields(m,-28,30,16,3,10);seg(m,[38,0,0],[54,0,0],7,0,'#9aa4b4',{n:10});mirror(m,s=>{tube(m,[[30,s*10,0],[46,s*20,0],[58,s*26,0]],[1.6,1.2,.6],'#5a5a5a',{n:6})});banner(m,-12,10);banner(m,8,10)});
+A('kor.longhall',m=>{loft(m,[{x:-46,w:12,h:9,q:4},{x:-34,w:18,h:11,q:4},{x:28,w:18,h:11,q:4},{x:40,w:8,h:7,q:3}],KS);box(m,-30,24,-12,12,11,13,'#3a404a');shields(m,-30,30,18,3,11);mirror(m,s=>{[-24,-2,20].forEach(x=>{seg(m,[x,s*18,0],[x,s*30,0],.6,.6,'#6a7080',{n:4});loft(m,[{x:x-6,w:2,h:1.5,y:s*32},{x:x+6,w:2,h:1.5,y:s*32}],'#6a7080',{n:6})})});seg(m,[40,0,0],[50,0,0],5,0,KD,{n:8});[-20,-2,16].forEach(x=>banner(m,x,13))});
+
+/* ---------- Thessaly Pilgrims' ark: a cross of navy solar wings framed in cream, golden rose at the heart ---------- */
+A('the.ark',m=>{box(m,-40,40,-6,6,-4,4,'#24346a');mirror(m,s=>{box(m,-6,6,s*6,s*44,-4,4,'#24346a');box(m,-7,7,s*44,s*46,-5,5,'#efe2c0');seg(m,[0,s*46,0],[0,s*52,0],3,0,'#d9a83a',{n:6})});box(m,-42,-40,-7,7,-5,5,'#efe2c0');box(m,40,42,-7,7,-5,5,'#efe2c0');
+ sphere(m,0,0,0,9,'#e8c060',12);orb(m,0,0,5,4,'#fff0b0');sphere(m,46,0,0,3,'#3a3a4a',8);orb(m,49,0,0,1.6,'#ffd36a');mirror(m,s=>{orb(m,-44,s*6,0,3,'#d9a83a');seg(m,[-44,s*6,0],[-54,s*8,0],2,0,'#d9a83a',{n:5})})});
+
+/* ---------- Orsk Mining Compact borer: hazard-orange hull, ore bins, giant drill and saw arms ---------- */
+A('orsk.borer',m=>{loft(m,[{x:-38,w:12,h:10,q:6},{x:24,w:14,h:11,q:6},{x:30,w:10,h:8,q:4}],'#e8861e',{cf:(k,i,n)=>(i===n/4|0)||(i===(3*n/4|0))?'#2a2a2a':'#e8861e'});for(let i=0;i<3;i++)mirror(m,s=>box(m,-24+i*14,-13+i*14,s*1,s*10,10,12,'#3a2a20'));box(m,-48,-38,-9,9,-7,7,'#3a3a3e');
+ loft(m,[{x:30,w:12,h:12},{x:52,w:.5,h:.5}],'#a0a0a8',{n:12,cf:(k,i)=>i%3?'#a0a0a8':'#e8861e'});mirror(m,s=>{seg(m,[18,s*12,0],[40,s*24,0],1.6,1.6,'#3a3a3e',{n:6});cyl(m,38,42,6,s*26,0,'#7a7a80',{n:12})})});
+})();
+
+/* ================= COCKPIT: 3D ships out of the window =================
+   Ships are drawn from their 3D models at their true angle to you. Small or distant ships come from a
+   cache of pre-rendered angles so a busy sky stays smooth; close ships are drawn live. */
+const CK3={c:new Map(),max:220};
+function ck3Model(n){const k=typeof skinKey==='function'?skinKey(n.t,n.fs):null;if(k&&S3.ids.includes(k))return{id:k,u:(GEO[n.t]?GEO[n.t][1]-GEO[n.t][0]:60)/100,cx:GEO[n.t]?(GEO[n.t][0]+GEO[n.t][1])/2:0};
+ if(S3.ids.includes(n.t))return{id:n.t,u:1,cx:0};return null}
+function ck3Sprite(id,q,Q,px){const key=id+'|'+q+'|'+px;let e=CK3.c.get(key);if(e){CK3.c.delete(key);CK3.c.set(key,e);return e}
+ const b=S3.bounds(id),R=Math.max(b.x1-b.x0,b.y1-b.y0,(b.z1-b.z0)*1.6)*.62,cv=document.createElement('canvas');cv.width=px;cv.height=px;
+ const sc=px/2/R;S3.draw(cv.getContext('2d'),id,px/2,px/2,sc,q/Q*Math.PI*2,.14,{persp:1e6});e={cv,R};CK3.c.set(key,e);
+ if(CK3.c.size>CK3.max)CK3.c.delete(CK3.c.keys().next().value);return e}
+/* ph: the ship's heading relative to our line of sight (0 = flying straight away from us) */
+function ck3D(x,n,P,s,ph,gl,sz){const M=ck3Model(n);if(!M)return false;const yaw=Math.PI-ph,sc=s*M.u;
+ /* pre-rendered angles: 180px for distant ships, 420px for nearer ones; only very close ships are drawn live */
+ if(sz<300){const big=sz>=100,Q=big?72:48,q=((Math.round(yaw/(Math.PI*2)*Q)%Q)+Q)%Q,e=ck3Sprite(M.id,q,Q,big?420:180),w=e.R*2*sc;x.drawImage(e.cv,P[0]-w/2,P[1]-w/2,w,w)}
+ else S3.draw(x,M.id,P[0],P[1],sc,yaw,.14,{persp:1e6});return true}
+
 requestAnimationFrame(loop);
 </script></body></html>
